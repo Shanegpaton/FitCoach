@@ -149,12 +149,15 @@ for (const landscape of [false, true]) {
       Object.assign(navigator, { standalone: true });
       window.dispatchEvent(new Event('pageshow'));
     });
-    await expect.poll(async () => Math.round((await nav.boundingBox())!.y - browserNav.y)).toBe(60);
-    expect(Math.round((await main.boundingBox())!.height - browserMain.height)).toBe(60);
+    // The native overlay covers 60px while the standard safe area covers 34px.
+    // Move controls/content down by the usable 34px, keeping the extra 26px
+    // inside the bar as padding instead of placing the buttons under the overlay.
+    await expect.poll(async () => Math.round((await nav.boundingBox())!.y - browserNav.y)).toBe(34);
+    expect(Math.round((await main.boundingBox())!.height - browserMain.height)).toBe(34);
     const installedNav = (await nav.boundingBox())!;
     expect(Math.round(installedNav.y + installedNav.height)).toBe(displayHeight);
     const link = (await nav.getByRole('link', { name: 'Today', exact: true }).boundingBox())!;
-    expect(link.y + link.height).toBeLessThanOrEqual(displayHeight - 34);
+    expect(link.y + link.height).toBeLessThanOrEqual(displayHeight - 60);
     expect((await page.locator('.app-header').boundingBox())!.y).toBe(59);
 
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
@@ -183,6 +186,16 @@ for (const landscape of [false, true]) {
       const box = (await nav.boundingBox())!;
       return Math.round(box.y + box.height);
     }).toBe(displayHeight);
+    const restoredLink = (await nav.getByRole('link', { name: 'Today', exact: true }).boundingBox())!;
+    expect(restoredLink.y + restoredLink.height).toBeLessThanOrEqual(displayHeight - 60);
+    // When the system overlay goes away, give that space back to the content.
+    await page.evaluate(displayHeight => {
+      Object.defineProperty(visualViewport!, 'height', { configurable: true, value: displayHeight });
+      visualViewport!.dispatchEvent(new Event('resize'));
+    }, displayHeight);
+    await expect.poll(async () => Math.round((await main.boundingBox())!.height - browserMain.height)).toBe(60);
+    const unobscuredLink = (await nav.getByRole('link', { name: 'Today', exact: true }).boundingBox())!;
+    expect(unobscuredLink.y + unobscuredLink.height).toBeLessThanOrEqual(displayHeight - 34);
   });
 }
 

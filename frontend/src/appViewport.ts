@@ -25,6 +25,11 @@ export function trackAppViewport() {
     document.documentElement.dataset.viewportMode = installed && !keyboardOpen ? 'standalone' : 'visual';
     document.documentElement.style.setProperty('--app-height',
       `${installed && !keyboardOpen ? windowHeight : viewport?.height ?? window.innerHeight}px`);
+    // The full display can extend below the usable web viewport. Paint the bar
+    // through that area, but keep its controls above any native bottom overlay.
+    const visibleBottom = (viewport?.height ?? window.innerHeight) + (viewport?.offsetTop ?? 0);
+    document.documentElement.style.setProperty('--app-bottom-obstruction',
+      `${installed && !keyboardOpen ? Math.max(0, windowHeight - visibleBottom) : 0}px`);
     // Keyboards can pan the visible area independently of resizing it. Keep
     // Coach aligned with that area rather than the top of the layout viewport.
     document.documentElement.style.setProperty('--app-offset-top',
@@ -50,6 +55,7 @@ export function trackAppViewport() {
     document.removeEventListener('focusout', resize);
     document.documentElement.style.removeProperty('--app-height');
     document.documentElement.style.removeProperty('--app-offset-top');
+    document.documentElement.style.removeProperty('--app-bottom-obstruction');
     delete document.documentElement.dataset.viewportMode;
   };
 }
