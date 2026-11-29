@@ -1,18 +1,30 @@
-// Installed iOS apps can under-report both visualViewport.height and 100dvh.
-// Anchor the shell to all four window edges unless a keyboard is visible.
+// A full-screen iPhone PWA can retain Safari's shorter window/viewport height.
+// Use the display height there so the content and navigation actually move down.
+function installedWindowHeight(installed: boolean) {
+  if (!installed || !/iPhone|iPod/.test(navigator.userAgent)) return window.innerHeight;
+  const { width, height, orientation } = window.screen;
+  const landscape = orientation?.type ? orientation.type.startsWith('landscape') : window.innerWidth > window.innerHeight;
+  const displayWidth = landscape ? Math.max(width, height) : Math.min(width, height);
+  const displayHeight = landscape ? Math.min(width, height) : Math.max(width, height);
+  // Only expand a full-width phone window, never a narrower embedded window.
+  return Math.abs(displayWidth - window.innerWidth) < 1
+    ? Math.max(window.innerHeight, displayHeight) : window.innerHeight;
+}
+
 export function trackAppViewport() {
   const viewport = window.visualViewport;
   const standalone = window.matchMedia('(display-mode: standalone)');
   const resize = () => {
     if (viewport && viewport.scale !== 1) return;
     const installed = standalone.matches || (navigator as Navigator & { standalone?: boolean }).standalone;
+    const windowHeight = installedWindowHeight(Boolean(installed));
     const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]');
     // A small difference can be system UI; a keyboard takes a substantial part
     // of the window. Keep external-keyboard focus from shortening the app.
-    const keyboardOpen = editing && viewport && window.innerHeight - viewport.height > 150;
+    const keyboardOpen = editing && viewport && windowHeight - viewport.height > 150;
     document.documentElement.dataset.viewportMode = installed && !keyboardOpen ? 'standalone' : 'visual';
     document.documentElement.style.setProperty('--app-height',
-      `${installed && !keyboardOpen ? window.innerHeight : viewport?.height ?? window.innerHeight}px`);
+      `${installed && !keyboardOpen ? windowHeight : viewport?.height ?? window.innerHeight}px`);
     // Keyboards can pan the visible area independently of resizing it. Keep
     // Coach aligned with that area rather than the top of the layout viewport.
     document.documentElement.style.setProperty('--app-offset-top',

@@ -560,10 +560,8 @@ legend { font-size: 13px; color: #c2c8b9; font-weight: 600; margin-bottom: 12px;
 
 /* Reserve space for navigation and actions; only the content pane scrolls. */
 .app-shell { position: fixed; inset: 0 0 auto; width: 100%; height: var(--app-height, 100dvh); min-height: 0; padding-top: var(--safe-area-top); background: var(--bg); display: flex; flex-direction: column; overflow: hidden; }
-/* Fixed edges avoid iOS standalone's occasionally shortened viewport units. */
-html[data-viewport-mode="standalone"] :is(.app-shell, .chatgpt-viewer) { inset: 0; height: auto; }
-/* Paint any system-owned strip below the installed navigation the same color. */
-html[data-viewport-mode="standalone"]:has(.bottom-nav) { background: var(--nav-bg); }
+/* Use the measured full app height; iPhone's fixed viewport can be shorter. */
+html[data-viewport-mode="standalone"] :is(.app-shell, .chatgpt-viewer) { inset: 0 0 auto; height: var(--app-height); }
 .app-header, .app-shell > .connection-banner { flex-shrink: 0; }
 #main-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scroll-padding-block: 16px; }
 #main-content:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

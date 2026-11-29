@@ -99,13 +99,6 @@ for (const installed of [false, true]) {
     expect((await page.locator('.app-header').boundingBox())!.y).toBe(59);
     const lastLink = (await nav.getByRole('link', { name: 'History', exact: true }).boundingBox())!;
     expect(lastLink.y + lastLink.height).toBeLessThanOrEqual(expectedBottom - 34);
-    if (installed) {
-      // Standalone must fill the fixed containing block even when iOS's
-      // viewport-height measurement is shorter than the app window.
-      await page.evaluate(() => document.documentElement.style.setProperty('--app-height', `${innerHeight - 60}px`));
-      expect(await page.locator('.app-shell').evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(expectedBottom);
-      expect(await page.locator('html').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(25, 29, 23)');
-    }
     const main = (await page.locator('#main-content').boundingBox())!;
     expect(main.y + main.height).toBeLessThanOrEqual((await nav.boundingBox())!.y + 1);
 
@@ -126,6 +119,70 @@ for (const installed of [false, true]) {
       const box = (await nav.boundingBox())!;
       return Math.round(box.y + box.height);
     }).toBe(expectedBottom);
+  });
+}
+
+for (const landscape of [false, true]) {
+  test(`installed iPhone moves navigation down and expands content in ${landscape ? 'landscape' : 'portrait'}`, async ({ page }) => {
+    const displayHeight = landscape ? 390 : 844;
+    const displayWidth = landscape ? 844 : 390;
+    // Model a full iPhone display whose fixed/layout viewport still excludes
+    // a 60px strip. Painting the canvas or using inset:0 must not pass this test.
+    await page.setViewportSize({ width: displayWidth, height: displayHeight - 60 });
+    await page.addInitScript(landscape => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' });
+      Object.defineProperty(navigator, 'standalone', { configurable: true, value: false, writable: true });
+      Object.defineProperties(screen, {
+        width: { configurable: true, value: 390 }, height: { configurable: true, value: 844 },
+        orientation: { configurable: true, value: { type: landscape ? 'landscape-primary' : 'portrait-primary' } },
+      });
+    }, landscape);
+    await openApp(page);
+    await page.addStyleTag({ content: ':root { --safe-area-top: 59px; --safe-area-bottom: 34px; }' });
+    const main = page.locator('#main-content');
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    const browserMain = (await main.boundingBox())!;
+    const browserNav = (await nav.boundingBox())!;
+    expect(Math.round(browserNav.y + browserNav.height)).toBe(displayHeight - 60);
+
+    await page.evaluate(() => {
+      Object.assign(navigator, { standalone: true });
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    await expect.poll(async () => Math.round((await nav.boundingBox())!.y - browserNav.y)).toBe(60);
+    expect(Math.round((await main.boundingBox())!.height - browserMain.height)).toBe(60);
+    const installedNav = (await nav.boundingBox())!;
+    expect(Math.round(installedNav.y + installedNav.height)).toBe(displayHeight);
+    const link = (await nav.getByRole('link', { name: 'Today', exact: true }).boundingBox())!;
+    expect(link.y + link.height).toBeLessThanOrEqual(displayHeight - 34);
+    expect((await page.locator('.app-header').boundingBox())!.y).toBe(59);
+
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Training background (optional)', exact: true }).focus();
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport!, 'height', { configurable: true, value: innerHeight - 200 });
+      visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(() => page.locator('.app-shell').evaluate(el => Math.round(el.getBoundingClientRect().height)))
+      .toBe(displayHeight - 260);
+    // Some iOS versions also shrink innerHeight with the keyboard. The display
+    // measurement must not cause a focused screen to expand behind it.
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: visualViewport!.height });
+      visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    expect(await page.locator('.app-shell').evaluate(el => Math.round(el.getBoundingClientRect().height)))
+      .toBe(displayHeight - 260);
+    await page.evaluate(layoutHeight => {
+      (document.activeElement as HTMLElement).blur();
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: layoutHeight });
+      Object.defineProperty(visualViewport!, 'height', { configurable: true, value: innerHeight });
+      visualViewport!.dispatchEvent(new Event('resize'));
+    }, displayHeight - 60);
+    await expect.poll(async () => {
+      const box = (await nav.boundingBox())!;
+      return Math.round(box.y + box.height);
+    }).toBe(displayHeight);
   });
 }
 
