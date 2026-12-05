@@ -22,6 +22,7 @@ export function trackAppViewport() {
     // A small difference can be system UI; a keyboard takes a substantial part
     // of the window. Keep external-keyboard focus from shortening the app.
     const keyboardOpen = editing && viewport && windowHeight - viewport.height > 150;
+    document.documentElement.dataset.keyboardOpen = keyboardOpen ? 'true' : 'false';
     document.documentElement.dataset.viewportMode = installed && !keyboardOpen ? 'standalone' : 'visual';
     document.documentElement.style.setProperty('--app-height',
       `${installed && !keyboardOpen ? windowHeight : viewport?.height ?? window.innerHeight}px`);
@@ -57,5 +58,6 @@ export function trackAppViewport() {
     document.documentElement.style.removeProperty('--app-offset-top');
     document.documentElement.style.removeProperty('--app-bottom-obstruction');
     delete document.documentElement.dataset.viewportMode;
+    delete document.documentElement.dataset.keyboardOpen;
   };
 }

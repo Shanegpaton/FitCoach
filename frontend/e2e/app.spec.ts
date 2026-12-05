@@ -269,6 +269,8 @@ for (const installed of [false, true]) {
           && offsetTop + height - box.y - box.height < 50;
       }).toBe(true);
       await expect(input).toHaveValue('My next workout');
+      const composer = (await page.locator('.chat-composer').boundingBox())!;
+      expect(offsetTop + height - composer.y - composer.height).toBeLessThanOrEqual(8);
     };
 
     await viewport(370, 0, 'resize');
@@ -276,9 +278,10 @@ for (const installed of [false, true]) {
     await viewport(370, 170, 'scroll');
     await expectVisibleDraft(370, 170);
     await input.press('End');
-    await input.press('Shift+Enter');
+    await input.press(await page.evaluate(() => matchMedia('(pointer: coarse)').matches) ? 'Enter' : 'Shift+Enter');
     await input.pressSequentially('Keep this line visible');
     await expect(input).toHaveValue('My next workout\nKeep this line visible');
+    await expect(page.locator('.message.user')).toHaveCount(0);
     await expect(input).toBeFocused();
 
     await input.blur();
@@ -288,6 +291,8 @@ for (const installed of [false, true]) {
       return !!box && box.y > 650 && box.y + box.height <= 844;
     }).toBe(true);
     await expect(input).toHaveValue('My next workout\nKeep this line visible');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await expect(page.locator('.message.user').last()).toContainText('Keep this line visible');
   });
 }
 
@@ -1690,7 +1695,11 @@ test('Coach shows the sent message immediately and streams the reply before comp
   await page.getByLabel('Message Coach').pressSequentially('I have two days available.');
   await expect(page.getByLabel('Message Coach')).toHaveValue('How should I begin?\nI have two days available.');
   await expect(page.locator('.message.user')).toHaveCount(0);
-  await page.getByLabel('Message Coach').press('Enter');
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) {
+    await page.getByRole('button', { name: 'Send message' }).click();
+  } else {
+    await page.getByLabel('Message Coach').press('Enter');
+  }
   await expect(page.locator('.message.user')).toHaveText('How should I begin?\nI have two days available.');
   await expect(page.getByLabel('Message Coach')).toHaveValue('');
   await expect(page.getByLabel('Preparing Coach response')).toBeVisible();

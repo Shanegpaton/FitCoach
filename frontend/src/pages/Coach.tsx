@@ -798,8 +798,9 @@ export function Coach({ syncLabel }: { syncLabel: string }) {
           onChange={e => setText(e.target.value)}
           placeholder="Ask about your training"
           rows={1}
+          enterKeyHint="enter"
           onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            if (e.key === 'Enter' && !e.shiftKey && !window.matchMedia('(pointer: coarse)').matches && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               e.preventDefault();
               if (!blocked && !e.repeat) void send();
             }

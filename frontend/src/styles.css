@@ -670,6 +670,7 @@ html:has(.coach-shell) { scroll-padding-block: 0; }
 .coach-shell #main-content { overflow: hidden; scroll-padding-block: 0; }
 .coach-shell .chat-composer textarea { scroll-margin-block: 0; }
 .coach-shell .coach-page { padding: 4px 16px calc(8px + var(--app-safe-area-bottom)); }
+html[data-keyboard-open="true"] .coach-shell .coach-page { padding-bottom: 4px; }
 .coach-shell .coach-header { min-height: 52px; gap: 4px; border-bottom: 1px solid var(--border); }
 .coach-toolbar-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; letter-spacing: normal; }
 .coach-header .icon-button { width: 44px; height: 44px; }
