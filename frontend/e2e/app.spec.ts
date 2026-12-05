@@ -81,6 +81,8 @@ async function openApp(page: Page) {
 for (const installed of [false, true]) {
   test(`bottom navigation fills the ${installed ? 'installed app window' : 'browser visible viewport'}`, async ({ page }) => {
     await page.addInitScript(({ installed }) => {
+      // Exercise viewport behavior independently of the iPhone screen-expansion tests below.
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'FitCoach viewport test' });
       Object.defineProperty(navigator, 'standalone', { configurable: true, value: installed });
       // Reproduce iOS reporting a visual viewport smaller than its app window.
       const viewport = new EventTarget();
