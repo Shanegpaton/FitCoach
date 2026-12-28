@@ -4,6 +4,7 @@ import { createClient, type Session, type SupabaseClient } from '@supabase/supab
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 const cachedUserKey = `fitcoach:${url ?? 'unconfigured'}:last-user`;
+const sessionStartupTimeoutMs = 3000;
 
 export const supabase: SupabaseClient | null = url && anonKey
   ? createClient(url, anonKey, {
@@ -41,34 +42,49 @@ function AccountAuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true;
     if (!supabase) { setLoading(false); return; }
-    const cachedUser = localStorage.getItem(cachedUserKey);
-    const setAuthenticated = (next: Session, offline = false) => {
+    let authenticated = false;
+    const setAuthenticated = (next: Session) => {
       if (!alive) return;
-      localStorage.setItem(cachedUserKey, next.user.id);
+      authenticated = true;
+      clearTimeout(timeout);
+      try {
+        localStorage.setItem(cachedUserKey, next.user.id);
+      } catch (error) {
+        console.warn('Could not remember the last FitCoach account', error);
+      }
       setUserId(next.user.id); setEmail(next.user.email ?? null); setSession(next);
-      setOfflineAccess(offline); setError('');
+      setOfflineAccess(!navigator.onLine); setError(''); setLoading(false);
     };
+    const finishWithoutSession = (message: string) => {
+      if (!alive || authenticated) return;
+      // An OAuth callback can be signing in to a different account.
+      let cachedUser = null;
+      if (window.location.pathname !== '/auth/callback') {
+        try {
+          cachedUser = localStorage.getItem(cachedUserKey);
+        } catch (error) {
+          console.warn('Could not read the last FitCoach account', error);
+        }
+      }
+      setUserId(cachedUser);
+      setOfflineAccess(Boolean(cachedUser));
+      setError(cachedUser
+        ? navigator.onLine ? 'Sign in again to use online features. Local workouts remain available.' : ''
+        : message);
+      setLoading(false);
+    };
+    const timeout = setTimeout(() => finishWithoutSession('Sign-in is taking longer than expected. Try signing in again.'), sessionStartupTimeoutMs);
     const { data: listener } = supabase.auth.onAuthStateChange((event, next) => {
-      if (next) setAuthenticated(next, !navigator.onLine);
+      if (next) setAuthenticated(next);
       else if (event === 'SIGNED_OUT') { setSession(null); setEmail(null); }
     });
     void supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!alive) return;
-      if (data.session) setAuthenticated(data.session, !navigator.onLine);
-      else if (!navigator.onLine && cachedUser) {
-        setUserId(cachedUser); setOfflineAccess(true);
-      } else if ((sessionError || cachedUser) && cachedUser) {
-        // A network/refresh failure must not block local workouts for the last account.
-        setUserId(cachedUser); setOfflineAccess(true); setError(sessionError ? 'Could not refresh your sign-in. Local workouts remain available.' : 'Sign in again to use online features. Local workouts remain available.');
-      } else if (sessionError) setError(sessionError.message);
-      setLoading(false);
-    }).catch(() => {
-      if (alive) {
-        if (cachedUser) { setUserId(cachedUser); setOfflineAccess(true); setError('Could not refresh your sign-in. Local workouts remain available.'); }
-        setLoading(false);
-      }
-    });
-    return () => { alive = false; listener.subscription.unsubscribe(); };
+      if (!alive || authenticated) return;
+      if (data.session) setAuthenticated(data.session);
+      else finishWithoutSession(sessionError?.message ?? '');
+    }).catch(() => finishWithoutSession('Could not check your sign-in. Try signing in again.'))
+      .finally(() => clearTimeout(timeout));
+    return () => { alive = false; clearTimeout(timeout); listener.subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
