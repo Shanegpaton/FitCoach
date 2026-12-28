@@ -10,9 +10,10 @@ export function useDatabaseQuery<T>(database: TrainingDB, read: (database: Train
   return result?.scope === scope ? result.value : undefined;
 }
 
-export function useActiveSessions(database: TrainingDB) {
+export function useActiveSessions(database: TrainingDB, enabled = true) {
   return useDatabaseQuery(database, async database => {
+    if (!enabled) return undefined;
     const sessions = await database.sessions.where('status').equals('active').toArray();
     return sessions.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
-  });
+  }, [enabled]);
 }

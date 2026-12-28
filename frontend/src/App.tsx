@@ -19,15 +19,15 @@ import { Coach, CoachProvider } from './pages/Coach';
 import { Settings, Onboarding } from './pages/Settings';
 
 const History = lazy(() => import('./pages/History').then(module => ({ default: module.History })));
+const storageStartupTimeoutMs = 4000;
 
 export function App() {
   const auth = useAuth();
   const [readyForUser, setReadyForUser] = useState('');
-  const [fatal, setFatal] = useState('');
+  const [storageErrorForUser, setStorageErrorForUser] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
   const [legacyAvailable, setLegacyAvailable] = useState(false);
-  const [migrationSeen, setMigrationSeen] = useState(false);
   const [importingLegacy, setImportingLegacy] = useState(false);
   const [legacyImportError, setLegacyImportError] = useState('');
   const legacyImportRunning = useRef(false);
@@ -36,26 +36,23 @@ export function App() {
   const isCoach = location.pathname === '/coach';
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW();
   useEffect(() => {
-    if (!auth.userId) { setReadyForUser(''); return; }
+    const userId = auth.userId;
+    setReadyForUser('');
+    setStorageErrorForUser('');
+    setLegacyAvailable(false);
+    if (!userId) return;
     let alive = true;
-    setReadyForUser(''); setFatal('');
-    activateUserDatabase(auth.userId);
-    const migrated = localStorage.getItem(`fitcoach:${auth.userId}:legacy-reviewed`) === 'yes';
-    setMigrationSeen(migrated);
-    void initialize(db).then(async () => {
-      const legacy = await hasLegacyData();
-      if (alive) { setLegacyAvailable(legacy && !migrated); setReadyForUser(auth.userId!); }
-    }).catch(error => { if (alive) setFatal(String(error)); });
+    const database = activateUserDatabase(userId);
+    void initialize(database).then(() => {
+      if (alive) setReadyForUser(userId);
+    }).catch(error => {
+      if (alive) {
+        console.error('Could not initialize workout storage', error);
+        setStorageErrorForUser(userId);
+      }
+    });
     return () => { alive = false; };
   }, [auth.userId]);
-  useEffect(() => {
-    if (!auth.userId || readyForUser !== auth.userId || !auth.session) {
-      setSyncStatus(auth.userId ? { state: 'offline', pending: 0, conflicts: 0, failed: 0,
-        lastSuccessAt: null, message: 'Sign in online to synchronize. Local changes are safe.' } : null);
-      return;
-    }
-    return startSyncCoordinator(auth.userId, getSyncAccessToken, setSyncStatus, db);
-  }, [auth.userId, auth.session?.access_token, readyForUser]);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener('online', update); window.addEventListener('offline', update);
@@ -67,14 +64,42 @@ export function App() {
   }, [toast]);
   useEffect(trackAppViewport, []);
   const database = db;
+  const accountInitialized = Boolean(auth.userId && readyForUser === auth.userId && database.ownerId === auth.userId);
   const data = useDatabaseQuery(database, async database => {
-    if (!auth.userId || readyForUser !== auth.userId || database.ownerId !== auth.userId) return undefined;
+    if (!accountInitialized) return undefined;
     const [profile, exercises, plans, overrides] = await Promise.all([
       database.profile.get('profile'), database.exercises.toArray(), database.plans.toArray(), database.overrides.toArray(),
     ]);
     return { database, profile: profile!, exercises, plans, overrides } satisfies AppData;
-  }, [auth.userId, readyForUser]);
-  const activeSessions = useActiveSessions(database);
+  }, [auth.userId, accountInitialized]);
+  const dataReady = Boolean(data);
+  useEffect(() => {
+    const userId = auth.userId;
+    if (!userId || dataReady) return;
+    const timeout = setTimeout(() => setStorageErrorForUser(userId), storageStartupTimeoutMs);
+    return () => clearTimeout(timeout);
+  }, [auth.userId, dataReady]);
+  useEffect(() => {
+    if (!auth.userId || !dataReady || !auth.session) {
+      setSyncStatus(auth.userId ? { state: 'offline', pending: 0, conflicts: 0, failed: 0,
+        lastSuccessAt: null, message: 'Sign in online to synchronize. Local changes are safe.' } : null);
+      return;
+    }
+    return startSyncCoordinator(auth.userId, getSyncAccessToken, setSyncStatus, database);
+  }, [auth.userId, auth.session?.access_token, dataReady, database]);
+  useEffect(() => {
+    const userId = auth.userId;
+    if (!userId || !dataReady) return;
+    let alive = true;
+    const checkLegacyData = async () => {
+      if (localStorage.getItem(`fitcoach:${userId}:legacy-reviewed`) === 'yes') return;
+      const legacy = await hasLegacyData();
+      if (alive) setLegacyAvailable(legacy);
+    };
+    void checkLegacyData().catch(error => console.warn('Could not check for previous local workout data', error));
+    return () => { alive = false; };
+  }, [auth.userId, dataReady]);
+  const activeSessions = useActiveSessions(database, accountInitialized);
   const localPending = useDatabaseQuery(database, async database => {
     if (!auth.userId || readyForUser !== auth.userId || database.ownerId !== auth.userId) return 0;
     return database.outbox.where('userId').equals(auth.userId).count();
@@ -95,7 +120,6 @@ export function App() {
     if (legacyImportRunning.current || !auth.userId) return;
     localStorage.setItem(`fitcoach:${auth.userId}:legacy-reviewed`, 'yes');
     setLegacyAvailable(false);
-    setMigrationSeen(true);
     setLegacyImportError('');
   };
   const importLegacy = async () => {
@@ -108,7 +132,6 @@ export function App() {
       await importLegacyData();
       localStorage.setItem(`fitcoach:${userId}:legacy-reviewed`, 'yes');
       setLegacyAvailable(false);
-      setMigrationSeen(true);
       notify('Training data imported on this device. Account sync will continue in the background.');
     } catch (error) {
       setLegacyImportError(error instanceof ZodError ? error.issues[0]?.message ?? 'Check the saved data.'
@@ -118,10 +141,10 @@ export function App() {
       setImportingLegacy(false);
     }
   };
-  if (auth.loading) return <div className="startup"><span className="brand-mark">f.</span><p>Checking your training space…</p></div>;
+  if (auth.loading) return <div className="startup"><span className="brand-mark">f.</span><p role="status">Checking your training space…</p></div>;
   if (!auth.userId) return <div className="auth-screen"><span className="brand-mark large">f.</span><h1>Sign in to FitCoach</h1><p>Sign in with Google to open your private training space. Once signed in on this device, your workouts stay available offline.</p>{!auth.configured && <div className="auth-config" role="status"><strong>Supabase setup needed</strong><span>Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in frontend/.env.local, then configure Google OAuth in Supabase.</span></div>}<button className="button primary google-signin" disabled={!auth.configured || !online} onClick={() => void auth.signIn()}><GoogleMark />Continue with Google</button>{!online && <p className="field-hint">Connect to the internet to sign in for the first time.</p>}{auth.error && <p className="auth-error" role="alert">{auth.error}</p>}</div>;
-  if (fatal) return <div className="startup"><h1>Storage is unavailable</h1><p>FitCoach needs browser storage to save workouts. Check storage permissions and available space, then retry.</p><button className="button primary" onClick={() => window.location.reload()}>Retry</button></div>;
-  if (!data) return <div className="startup"><span className="brand-mark">f.</span><p>Getting your training space ready…</p></div>;
+  if (!data && storageErrorForUser === auth.userId) return <div className="startup" role="alert"><h1>Couldn’t open workout storage</h1><p>Check browser storage permissions and available space, then retry.</p><button className="button primary" onClick={() => window.location.reload()}>Retry</button></div>;
+  if (!data) return <div className="startup"><span className="brand-mark">f.</span><p role="status">Getting your training space ready…</p></div>;
   const active = activeSessions?.[0];
   const workoutId = matchPath('/workout/:id', location.pathname)?.params.id;
   const isActiveWorkout = activeSessions?.some(item => item.id === workoutId) ?? false;
@@ -152,7 +175,7 @@ export function App() {
           })}
         </nav>}
         {!data.profile.onboardingDone && <Onboarding />}
-        {legacyAvailable && !migrationSeen && <Modal title="Import this device’s training data?" onClose={finishLegacyReview}><p>FitCoach found data from before sign-in was added. Import it into this Google account to keep using your existing plans, profile, and workout history.</p><p className="field-hint">The original local data is kept. Importing replaces data in this account if it already has any.</p>{legacyImportError && <p className="auth-error" role="alert">Import failed: {legacyImportError}</p>}<div className="action-row"><button className="button secondary" disabled={importingLegacy} onClick={finishLegacyReview}>Keep accounts separate</button><button className="button primary" disabled={importingLegacy} onClick={() => void importLegacy()}>{importingLegacy ? 'Importing…' : 'Import data'}</button></div></Modal>}
+        {legacyAvailable && <Modal title="Import this device’s training data?" onClose={finishLegacyReview}><p>FitCoach found data from before sign-in was added. Import it into this Google account to keep using your existing plans, profile, and workout history.</p><p className="field-hint">The original local data is kept. Importing replaces data in this account if it already has any.</p>{legacyImportError && <p className="auth-error" role="alert">Import failed: {legacyImportError}</p>}<div className="action-row"><button className="button secondary" disabled={importingLegacy} onClick={finishLegacyReview}>Keep accounts separate</button><button className="button primary" disabled={importingLegacy} onClick={() => void importLegacy()}>{importingLegacy ? 'Importing…' : 'Import data'}</button></div></Modal>}
       </div>
     </CoachProvider>
   </AppContext.Provider>;

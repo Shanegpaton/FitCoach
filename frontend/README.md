@@ -10,6 +10,8 @@ The app shell uses `src/appViewport.ts` to follow the browser's visible viewport
 
 IndexedDB remains the immediate local store. Shared app context contains the active `TrainingDB` instance, profile, exercise catalog, plans, schedule overrides, and shared actions. It does not load session or message history. Account-owned views unmount together on account changes.
 
+Startup allows three seconds for Supabase session recovery before offering cached local access or sign-in. The account database and first screen read have a four-second window before a storage retry screen appears. Legacy data detection runs after the account’s training space opens.
+
 `src/queries.ts` provides `useDatabaseQuery`: each subscription captures a particular database and tags its result with its dependency scope. Previous results cannot appear under a different account, session ID, date range, or search. `useActiveSessions` reads the existing status index. Queries stop when their consumer unmounts; sample Coach reads are disabled outside Coach unless a sample turn is still running.
 
 `src/historyQueries.ts` contains the remaining read helpers:
